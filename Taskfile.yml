@@ -1,0 +1,51 @@
+version: "3"
+
+vars:
+  BIN: bin/scrambler{{exeExt}}
+  PKG: github.com/behaviorengineering/scrambler
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - go tool task --list
+
+  build:
+    desc: Build the scrambler binary into bin/
+    cmds:
+      - go build -ldflags "-X {{.PKG}}/internal/buildinfo.Version={{.VERSION}}" -o {{.BIN}} ./cmd/scrambler
+
+  test:
+    desc: Run the unit tests
+    cmds:
+      - go test ./...
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  tidy:
+    desc: Tidy go.mod and go.sum
+    cmds:
+      - go mod tidy
+
+  lint:
+    desc: Run golangci-lint
+    cmds:
+      - go tool golangci-lint run --timeout 5m ./cmd/... ./internal/...
+
+  format:
+    desc: Format the Go code with gofumpt
+    cmds:
+      - go tool gofumpt -w cmd internal
+
+  ci:
+    desc: Run the checks CI runs (vet, lint, test, build)
+    cmds:
+      - task: vet
+      - task: lint
+      - task: test
+      - task: build
