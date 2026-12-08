@@ -35,12 +35,12 @@ tasks:
   lint:
     desc: Run golangci-lint
     cmds:
-      - go tool golangci-lint run --timeout 5m ./cmd/... ./internal/...
+      - go tool golangci-lint run --timeout 5m ./cmd/... ./internal/... ./pkg/...
 
   format:
     desc: Format the Go code with gofumpt
     cmds:
-      - go tool gofumpt -w cmd internal
+      - go tool gofumpt -w cmd internal pkg
 
   ci:
     desc: Run the checks CI runs (vet, lint, test, build)

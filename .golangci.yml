@@ -9,6 +9,12 @@ linters:
     - gocognit
     - gosec
     - godot
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - goconst
   settings:
     exhaustive:
       default-signifies-exhaustive: false
