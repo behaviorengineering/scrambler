@@ -1,0 +1,20 @@
+# Build output.
+bin/
+dist/
+
+# Test and coverage output.
+*.test
+coverage.out
+
+# Local environment and secrets. Keys never belong in this repository.
+.env
+.env.*
+*.key
+
+# Editor and OS files.
+.DS_Store
+.idea/
+.vscode/
+
+# Local working notes.
+tmp/
