@@ -30,4 +30,4 @@ A merge to `main` tags a patch release and GoReleaser publishes it. Commits that
 | `pkg/scrambler/` | Planned, not written yet. The public API (encrypt, decrypt, status) goes here so other Go modules can import it. The implementation stays in `internal/`. |
 | `scripts/` | The release decision scripts that the auto patch workflow runs. Copied from the `octo-go:manage-go-releases` skill, so change them there first. |
 | `.goreleaser.yaml` | The release build: six platforms, checksums, grouped changelog. |
-| `missions/` | Planning records for this tool. None committed yet. |
+| `missions/` | Planning records for this tool: the mission, its decision points and its log. |
