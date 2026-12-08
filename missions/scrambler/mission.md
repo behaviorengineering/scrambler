@@ -8,14 +8,14 @@
 ## Strategy
 
 - Default to `pii/` mirrored to `enc/`, with overrides later.
-- One shared age key, kept outside the repo.
+- One shared age key per project, kept outside the repo.
 - Daily use is one command, plus a hook that blocks plaintext commits.
 - The tool knows nothing about any project's content, and this mission carries no client, business or personal information.
 - This mission carries the build, so building is allowed here.
 
 ## Plan
 
-1. We have the design the code needs (objective 1)
+1. We have the design the code needs (objective 1), reached
    - Command surface
    - Mirror rules
    - Key handling
