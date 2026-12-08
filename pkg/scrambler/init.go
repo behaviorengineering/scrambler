@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -36,16 +37,18 @@ type InitResult struct {
 // Init sets a project up: the folders, the .gitignore entry, the key and the hook.
 // It is the only place a key is created, and it never overwrites an existing key file.
 func Init(ctx context.Context, p Project, o InitOptions) (InitResult, error) {
+	const op = "Init"
+
 	if ctx == nil {
-		return InitResult{}, errors.New("a context is required")
+		return InitResult{}, invalid(op, "a context is required")
 	}
 
 	if p.Root == "" {
-		return InitResult{}, errors.New("the project root is required")
+		return InitResult{}, invalid(op, "the project root is required")
 	}
 
 	if err := ctx.Err(); err != nil {
-		return InitResult{}, err
+		return InitResult{}, wrap(op, err)
 	}
 
 	res := InitResult{}
@@ -58,10 +61,10 @@ func Init(ctx context.Context, p Project, o InitOptions) (InitResult, error) {
 		res.Notes = append(res.Notes, "the project already has a key, so none was created")
 	case errors.Is(err, config.ErrNotInitialised):
 		if res, err = newKey(p, o); err != nil {
-			return res, err
+			return res, wrap(op, err)
 		}
 	default:
-		return res, err
+		return res, wrap(op, err)
 	}
 
 	if o.DryRun {
@@ -71,11 +74,11 @@ func Init(ctx context.Context, p Project, o InitOptions) (InitResult, error) {
 	}
 
 	if err := scaffold(p.Root); err != nil {
-		return res, err
+		return res, wrap(op, err)
 	}
 
 	if !o.NoHook {
-		res.HookInstalled, res.Notes = installHook(p.Root, res.Notes)
+		res.HookInstalled, res.Notes = installHook(ctx, p.Root, res.Notes)
 	}
 
 	return res, nil
@@ -112,11 +115,17 @@ func newKey(p Project, o InitOptions) (InitResult, error) {
 		return res, err
 	}
 
-	if err := keys.Write(res.KeyPath, private); err != nil {
+	// The config goes first. If the key file then fails, the config is removed again, so a
+	// failed init leaves nothing behind and can simply be run again.
+	if err := (config.Config{Keys: []config.Key{{Name: name, Recipient: public}}}).Save(p.Root); err != nil {
 		return res, err
 	}
 
-	if err := (config.Config{Keys: []config.Key{{Name: name, Recipient: public}}}).Save(p.Root); err != nil {
+	if err := keys.Write(res.KeyPath, private); err != nil {
+		if rmErr := os.Remove(filepath.Join(p.Root, config.FileName)); rmErr != nil && !os.IsNotExist(rmErr) {
+			err = errors.Join(err, rmErr)
+		}
+
 		return res, err
 	}
 
@@ -160,13 +169,23 @@ func ensureIgnored(path, line string) error {
 	return nil
 }
 
-func installHook(root string, notes []string) (bool, []string) {
-	gitDir := filepath.Join(root, ".git")
-	if info, err := os.Stat(gitDir); err != nil || !info.IsDir() {
+// installHook puts the pre-commit hook where git will run it, which is not always .git/hooks:
+// a worktree keeps .git as a file, and core.hooksPath moves the folder.
+func installHook(ctx context.Context, root string, notes []string) (bool, []string) {
+	dir, err := gitOutput(ctx, root, "rev-parse", "--git-path", "hooks")
+	if err != nil {
 		return false, append(notes, "no git repository here, so no hook was installed")
 	}
 
-	ok, note, err := hook.Install(filepath.Join(gitDir, "hooks"))
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(root, dir)
+	}
+
+	if custom, cerr := gitOutput(ctx, root, "config", "--get", "core.hooksPath"); cerr == nil && custom != "" {
+		notes = append(notes, "git runs hooks from core.hooksPath ("+custom+"), so the hook was installed there")
+	}
+
+	ok, note, err := hook.Install(dir)
 
 	switch {
 	case err != nil:
@@ -176,4 +195,14 @@ func installHook(root string, notes []string) (bool, []string) {
 	}
 
 	return ok, notes
+}
+
+// gitOutput runs a read-only git command in dir and returns its trimmed output. Nothing here touches the network.
+func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...).Output() //nolint:gosec // fixed git subcommands; dir is the caller's project folder.
+	if err != nil {
+		return "", err
+	}
+
+	return strings.TrimSpace(string(out)), nil
 }

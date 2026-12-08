@@ -18,3 +18,19 @@ func TestResolve(t *testing.T) {
 		}
 	}
 }
+
+func TestResolvedPrefersTheStampedVersion(t *testing.T) {
+	old := Version
+
+	t.Cleanup(func() { Version = old })
+
+	Version = "v9.9.9"
+	if got := Resolved(); got != "v9.9.9" {
+		t.Errorf("Resolved() = %q, want the stamped version", got)
+	}
+
+	Version = dev
+	if got := Resolved(); got == "" {
+		t.Error("Resolved() is empty for an unstamped build")
+	}
+}

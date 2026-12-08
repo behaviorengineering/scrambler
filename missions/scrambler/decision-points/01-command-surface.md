@@ -21,7 +21,7 @@ The tool has these commands. Folder layout is the default `pii/` to `enc/`, with
 | `encrypt` | Writes `pii/` into `enc/`. Only ever writes the mirror. `--rekey` re-encrypts everything under the newest key (added by [Key handling](03-key-handling.md)). | Yes |
 | `decrypt` | Writes `enc/` into `pii/`. Only ever writes the plaintext side. | Yes |
 | `sync` | The single daily command. Does the safe direction for each file and stops on a file that changed on both sides. | Yes |
-| `status` | Lists which files are out of sync, one labelled line each. Always exits 0. `--check` exits 1 when anything is out of sync, for the hook and CI. `--json` is the machine form. | No |
+| `status` | Lists which files are out of sync, one labelled line each. Always exits 0. `--check` exits 1 when anything is out of sync, for CI. `--check-commit` exits 1 only when a commit could leak or lose a file, for the hook (added after review). `--json` is the machine form. | No |
 | `version`, `help` | Already built. | No |
 
 Rules for every command:

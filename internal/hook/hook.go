@@ -14,7 +14,8 @@ const Marker = "# scrambler:managed-hook"
 // Script is the hook text. It is plain POSIX shell so it runs under Git for Windows as well.
 const Script = `#!/bin/sh
 ` + Marker + `
-# Blocks a commit when plaintext is staged or the encrypted mirror is out of date.
+# Blocks a commit that could leak or lose a file: staged plaintext, plaintext not yet encrypted, or a conflict.
+# Files that only arrived in a pull do not block, so a fresh clone can commit before it has decrypted anything.
 if git diff --cached --name-only | grep -q '^pii/'; then
   echo "scrambler: files under pii/ are staged. Unstage them with: git restore --staged pii" >&2
   exit 1
@@ -23,9 +24,9 @@ if ! command -v scrambler >/dev/null 2>&1; then
   echo "scrambler: not installed, so the mirror cannot be checked. Install it, or commit with --no-verify on purpose." >&2
   exit 1
 fi
-if ! report=$(scrambler status --check 2>&1); then
+if ! report=$(scrambler status --check-commit 2>&1); then
   echo "$report" >&2
-  echo "scrambler: the encrypted mirror is out of sync. Run 'scrambler sync', then stage enc/." >&2
+  echo "scrambler: a commit now could leak or lose files. Run 'scrambler sync', then stage enc/." >&2
   exit 1
 fi
 `

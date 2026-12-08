@@ -10,6 +10,22 @@ import (
 	"github.com/behaviorengineering/scrambler/pkg/scrambler"
 )
 
+// mebibyte is the unit of the --max-size flag.
+const mebibyte = 1 << 20
+
+// addProjectFlags registers the flags that name a project. Only commands that read one get them.
+func addProjectFlags(cmd *cobra.Command, withKey, withSize bool) {
+	cmd.Flags().String("root", "", "project folder (default: the current folder)")
+
+	if withKey {
+		cmd.Flags().String("key-file", "", "private key file (default: the key lookup order in the README)")
+	}
+
+	if withSize {
+		cmd.Flags().Int64("max-size", 0, "largest file to mirror, in MiB (default 50)")
+	}
+}
+
 // project builds the API project from the shared flags and the caller's environment.
 func project(cmd *cobra.Command, cfg Config) (scrambler.Project, error) {
 	root, err := cmd.Flags().GetString("root")
@@ -25,15 +41,39 @@ func project(cmd *cobra.Command, cfg Config) (scrambler.Project, error) {
 		return scrambler.Project{}, errors.New("no project folder: pass --root")
 	}
 
-	keyFile, err := cmd.Flags().GetString("key-file")
-	if err != nil {
-		return scrambler.Project{}, err
+	p := scrambler.Project{Root: root, Keys: scrambler.KeySource{Getenv: cfg.Getenv, Home: cfg.Home}}
+
+	if cmd.Flags().Lookup("key-file") != nil {
+		if p.Keys.File, err = cmd.Flags().GetString("key-file"); err != nil {
+			return scrambler.Project{}, err
+		}
 	}
 
-	return scrambler.Project{
-		Root: root,
-		Keys: scrambler.KeySource{File: keyFile, Getenv: cfg.Getenv, Home: cfg.Home},
-	}, nil
+	if cmd.Flags().Lookup("max-size") != nil {
+		mib, err := cmd.Flags().GetInt64("max-size")
+		if err != nil {
+			return scrambler.Project{}, err
+		}
+
+		if mib < 0 {
+			return scrambler.Project{}, errors.New("--max-size cannot be negative")
+		}
+
+		p.MaxSize = mib * mebibyte
+	}
+
+	return p, nil
+}
+
+// writeWarnings prints advisories to stderr, so they never mix into a report that a script reads.
+func writeWarnings(w io.Writer, warnings []string) error {
+	for _, msg := range warnings {
+		if _, err := fmt.Fprintf(w, "scrambler: warning: %s\n", msg); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // stateLabels gives each state a plain-words label for the text report.

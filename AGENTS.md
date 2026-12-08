@@ -7,6 +7,7 @@ A small Go command-line tool that keeps a project's sensitive files out of git a
 - **This repo is public.** Put no client, business or personal information in code, docs, tests, missions or logs. Every example is invented.
 - Keys never live in this repository.
 - Keys are age post-quantum hybrid keys. Do not switch to classic X25519 keys.
+- Every error that leaves `pkg/scrambler` is an `*scrambler.Error` with a `Code`. Add a code rather than returning a bare error.
 - Run the checks with the pinned tools: `go tool task --list` shows the verbs, and `go tool task ci` runs what CI runs.
 - Go code follows the `octo-go:golang-quality` skill. The command line uses Cobra and follows `octo-go:cli-command-surface`.
 

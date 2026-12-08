@@ -19,7 +19,7 @@ Documentation for agents
 
 Commands
   Inspect (read-only)
-    status    Show which files are out of sync (--check exits 1 if any, --json for machines)
+    status    Show which files are out of sync (--json for machines; --check exits 1 if any, --check-commit only if a commit could leak or lose a file)
     version   Print the build version
     help      Show the full command list
   Change files (all take --dry-run, which reports and writes nothing)
@@ -32,6 +32,7 @@ Commands
 Automation rules
   No command waits for a terminal prompt. Use --dry-run first, then run the command for real.
   Exit codes: 0 success, 1 a command failed or a conflict needs a decision, 2 called wrongly.
+  Files over 50 MiB stop the run; raise the limit with --max-size (in MiB).
   The private key is found through --key-file, SCRAMBLER_KEY_FILE, SCRAMBLER_KEY, then the default key path.
 
 Full command list: scrambler help

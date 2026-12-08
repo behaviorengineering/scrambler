@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -127,7 +128,7 @@ func TestSyncThenFreshCloneDecrypts(t *testing.T) {
 	p, home := setup(t)
 	put(t, p.Root, "notes/a.md", "secret")
 
-	rep, err := Sync(ctx, p, Options{})
+	rep, err := Sync(ctx, p, SyncOptions{})
 	if err != nil || rep.OutOfSync != 0 || len(rep.Entries) != 1 || !rep.Entries[0].Applied {
 		t.Fatalf("Sync = %+v, %v", rep, err)
 	}
@@ -164,7 +165,7 @@ func TestSyncThenFreshCloneDecrypts(t *testing.T) {
 
 	cp := Project{Root: clone, Keys: KeySource{Getenv: env}}
 
-	if _, err := Decrypt(ctx, cp, Options{}); err != nil {
+	if _, err := Decrypt(ctx, cp, DecryptOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -194,7 +195,7 @@ func TestConflictsAreCountedAndOthersStillSync(t *testing.T) {
 	p, _ := setup(t)
 	put(t, p.Root, "a.md", "v1")
 
-	if _, err := Sync(ctx, p, Options{}); err != nil {
+	if _, err := Sync(ctx, p, SyncOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -207,7 +208,7 @@ func TestConflictsAreCountedAndOthersStillSync(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rep, err := Sync(ctx, p, Options{})
+	rep, err := Sync(ctx, p, SyncOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +227,7 @@ func TestRotationKeepsOldFilesReadable(t *testing.T) {
 	p, home := setup(t)
 	put(t, p.Root, "old.md", "old")
 
-	if _, err := Sync(ctx, p, Options{}); err != nil {
+	if _, err := Sync(ctx, p, SyncOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -251,7 +252,7 @@ func TestRotationKeepsOldFilesReadable(t *testing.T) {
 
 	put(t, p.Root, "new.md", "new")
 
-	if _, err := Sync(ctx, p, Options{}); err != nil {
+	if _, err := Sync(ctx, p, SyncOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -259,7 +260,7 @@ func TestRotationKeepsOldFilesReadable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := Decrypt(ctx, p, Options{}); err != nil {
+	if _, err := Decrypt(ctx, p, DecryptOptions{}); err != nil {
 		t.Fatalf("decrypt after rotation: %v", err)
 	}
 
@@ -276,7 +277,7 @@ func TestMissingKeyStopsDecrypt(t *testing.T) {
 	p, _ := setup(t)
 	put(t, p.Root, "a.md", "x")
 
-	if _, err := Sync(ctx, p, Options{}); err != nil {
+	if _, err := Sync(ctx, p, SyncOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -286,7 +287,7 @@ func TestMissingKeyStopsDecrypt(t *testing.T) {
 
 	p.Keys.Home = t.TempDir()
 
-	if _, err := Decrypt(ctx, p, Options{}); !errors.Is(err, keys.ErrNoKey) {
+	if _, err := Decrypt(ctx, p, DecryptOptions{}); !errors.Is(err, keys.ErrNoKey) {
 		t.Errorf("err = %v, want ErrNoKey", err)
 	}
 }
@@ -298,7 +299,7 @@ func TestEncryptNeedsNoPrivateKey(t *testing.T) {
 
 	p.Keys.Home = t.TempDir()
 
-	if _, err := Encrypt(ctx, p, Options{}); err != nil {
+	if _, err := Encrypt(ctx, p, EncryptOptions{}); err != nil {
 		t.Errorf("encrypt without the private key failed: %v", err)
 	}
 }
@@ -311,5 +312,269 @@ func TestGuardsRejectNilContextAndEmptyRoot(t *testing.T) {
 
 	if _, err := Status(context.Background(), Project{}); err == nil {
 		t.Error("empty root accepted")
+	}
+}
+
+func codeOf(t *testing.T, err error) Code {
+	t.Helper()
+
+	var e *Error
+	if !errors.As(err, &e) {
+		t.Fatalf("err = %v (%T), want *Error", err, err)
+	}
+
+	return e.Code
+}
+
+func TestErrorsCarryStableCodes(t *testing.T) {
+	ctx := context.Background()
+	p, _ := setup(t)
+
+	_, err := Status(ctx, Project{Root: t.TempDir()})
+	if got := codeOf(t, err); got != CodeNotInitialised {
+		t.Errorf("uninitialised: code = %q", got)
+	}
+
+	put(t, p.Root, "a.md", "x")
+
+	if _, err := Sync(ctx, p, SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.RemoveAll(filepath.Join(p.Root, "pii")); err != nil {
+		t.Fatal(err)
+	}
+
+	noKey := p
+	noKey.Keys.Home = t.TempDir()
+
+	_, err = Decrypt(ctx, noKey, DecryptOptions{})
+	if got := codeOf(t, err); got != CodeNoKey {
+		t.Errorf("missing key: code = %q", got)
+	}
+
+	other, _, gerr := keys.Generate()
+	if gerr != nil {
+		t.Fatal(gerr)
+	}
+
+	wrong := p
+	wrong.Keys = KeySource{Getenv: func(k string) string {
+		if k == keys.EnvKey {
+			return other
+		}
+
+		return ""
+	}}
+
+	_, err = Decrypt(ctx, wrong, DecryptOptions{})
+	if got := codeOf(t, err); got != CodeWrongKey {
+		t.Errorf("wrong key: code = %q", got)
+	}
+
+	//nolint:staticcheck // a nil context is the case under test.
+	_, err = Status(nil, p)
+	if got := codeOf(t, err); got != CodeInvalid {
+		t.Errorf("nil context: code = %q", got)
+	}
+}
+
+func TestUnsafeFileAndTooLargeHaveCodes(t *testing.T) {
+	ctx := context.Background()
+	p, _ := setup(t)
+
+	put(t, p.Root, "real.md", "x")
+
+	if err := os.Symlink(filepath.Join(p.Root, "pii", "real.md"), filepath.Join(p.Root, "pii", "link")); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+
+	_, err := Status(ctx, p)
+	if got := codeOf(t, err); got != CodeUnsafeFile {
+		t.Errorf("symlink: code = %q", got)
+	}
+
+	if err := os.Remove(filepath.Join(p.Root, "pii", "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	p.MaxSize = 3
+	put(t, p.Root, "big.md", "toolong")
+
+	_, err = Status(ctx, p)
+	if got := codeOf(t, err); got != CodeTooLarge {
+		t.Errorf("size limit: code = %q", got)
+	}
+}
+
+func TestDryRunSummaryCountsPlannedChanges(t *testing.T) {
+	p, _ := setup(t)
+	put(t, p.Root, "a.md", "x")
+
+	rep, err := Sync(context.Background(), p, SyncOptions{DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if rep.OutOfSync != 1 || rep.Unsafe != 1 || !rep.Entries[0].Applied {
+		t.Errorf("dry run report = %+v, want the planned file counted as out of sync", rep)
+	}
+
+	real, err := Sync(context.Background(), p, SyncOptions{})
+	if err != nil || real.OutOfSync != 0 {
+		t.Errorf("real run report = %+v, %v; want nothing left out of sync", real, err)
+	}
+}
+
+func TestPulledFilesAreOutOfSyncButNotUnsafe(t *testing.T) {
+	ctx := context.Background()
+	p, _ := setup(t)
+	put(t, p.Root, "a.md", "x")
+
+	if _, err := Sync(ctx, p, SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A fresh clone: the mirror and the config, no plaintext and no state.
+	if err := os.RemoveAll(filepath.Join(p.Root, "pii")); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := Status(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if rep.OutOfSync != 1 || rep.Unsafe != 0 {
+		t.Errorf("report = %+v, want one file out of sync and none unsafe", rep)
+	}
+
+	put(t, p.Root, "mine.md", "new")
+
+	if rep, _ := Status(ctx, p); rep.Unsafe != 1 {
+		t.Errorf("report = %+v, want the new local file counted as unsafe", rep)
+	}
+}
+
+func TestKeyFileWarningReachesTheReport(t *testing.T) {
+	ctx := context.Background()
+	p, home := setup(t)
+	put(t, p.Root, "a.md", "x")
+
+	if _, err := Sync(ctx, p, SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.RemoveAll(filepath.Join(p.Root, "pii")); err != nil {
+		t.Fatal(err)
+	}
+
+	keyPath := keys.DefaultPath(home, "demo")
+	if err := os.Chmod(keyPath, 0o644); err != nil { //nolint:gosec // the loose mode is the case under test.
+		t.Fatal(err)
+	}
+
+	rep, err := Decrypt(ctx, p, DecryptOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if runtime.GOOS != "windows" && (len(rep.Warnings) != 1 || !strings.Contains(rep.Warnings[0], "chmod 600")) {
+		t.Errorf("warnings = %v, want one naming chmod 600", rep.Warnings)
+	}
+}
+
+func TestFailedInitLeavesNothingBehind(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(t.TempDir(), "demo")
+
+	if err := os.MkdirAll(root, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	// Make the key folder unwritable by putting a file where its parent folder should be.
+	if err := os.MkdirAll(filepath.Join(home, ".config"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(home, ".config", "scrambler"), []byte("in the way"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Init(context.Background(), Project{Root: root, Keys: KeySource{Home: home}}, InitOptions{NoHook: true}); err == nil {
+		t.Fatal("init succeeded although the key file could not be written")
+	}
+
+	if _, err := os.Stat(filepath.Join(root, config.FileName)); !os.IsNotExist(err) {
+		t.Errorf("a failed init left the config behind: %v", err)
+	}
+}
+
+func gitRepo(t *testing.T) string {
+	t.Helper()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+
+	root := filepath.Join(t.TempDir(), "demo")
+	if err := os.MkdirAll(root, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	git(t, root, "init", "-q", "-b", "main")
+
+	return root
+}
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+
+	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@example.com", "-c", "user.name=t"}, args...)...) //nolint:gosec // fixed arguments in a test.
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+func TestInitInstallsHookInAWorktree(t *testing.T) {
+	root := gitRepo(t)
+	git(t, root, "commit", "-q", "--allow-empty", "-m", "start")
+
+	tree := filepath.Join(filepath.Dir(root), "tree")
+	git(t, root, "worktree", "add", "-q", tree, "-b", "other")
+
+	res, err := Init(context.Background(), Project{Root: tree, Keys: KeySource{Home: t.TempDir()}}, InitOptions{})
+	if err != nil || !res.HookInstalled {
+		t.Fatalf("Init = %+v, %v; want the hook installed from a worktree", res, err)
+	}
+}
+
+func TestInitFollowsCoreHooksPath(t *testing.T) {
+	root := gitRepo(t)
+	git(t, root, "config", "core.hooksPath", ".githooks")
+
+	res, err := Init(context.Background(), Project{Root: root, Keys: KeySource{Home: t.TempDir()}}, InitOptions{})
+	if err != nil || !res.HookInstalled {
+		t.Fatalf("Init = %+v, %v", res, err)
+	}
+
+	if _, err := os.Stat(filepath.Join(root, ".githooks", "pre-commit")); err != nil {
+		t.Errorf("the hook is not in core.hooksPath: %v", err)
+	}
+
+	if len(res.Notes) == 0 || !strings.Contains(strings.Join(res.Notes, " "), "core.hooksPath") {
+		t.Errorf("notes = %v, want one naming core.hooksPath", res.Notes)
+	}
+}
+
+func TestInitOutsideGitSaysSo(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "demo")
+	if err := os.MkdirAll(root, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Init(context.Background(), Project{Root: root, Keys: KeySource{Home: t.TempDir()}}, InitOptions{})
+	if err != nil || res.HookInstalled || !strings.Contains(strings.Join(res.Notes, " "), "no git repository") {
+		t.Errorf("Init = %+v, %v; want no hook and a note", res, err)
 	}
 }

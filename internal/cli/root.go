@@ -96,8 +96,6 @@ func newRootCmd(cfg Config) *cobra.Command {
 	root.SetOut(cfg.Stdout)
 	root.SetErr(cfg.Stderr)
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.PersistentFlags().String("root", "", "project folder (default: the current folder)")
-	root.PersistentFlags().String("key-file", "", "private key file (default: see the key lookup order in the README)")
 	root.AddCommand(
 		newVersionCmd(cfg.Version),
 		newInitCmd(cfg),

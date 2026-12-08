@@ -11,13 +11,15 @@ Your sensitive files live in `pii/`, which git ignores. Their encrypted copies l
 ```bash
 scrambler init      # once per project: folders, .gitignore, key, pre-commit hook
 scrambler sync      # the daily command: bring pii/ and enc/ up to date
-scrambler status    # what is out of sync (--check exits 1 if anything is, --json for machines)
+scrambler status    # what is out of sync (--json for machines)
 ```
 
 - `pii/notes/a.md` becomes `enc/notes/a.md.age`. File names are visible to anyone who gets the repo, so keep secrets out of names.
 - `sync` does the safe direction for each file and stops on a file that changed on both sides. Resolve it with `encrypt --force` (keep your plaintext) or `decrypt --force` (keep the mirror version; yours is saved as `NAME.local`).
 - A deleted file is reported, and only `--prune` removes its partner on the other side.
 - Every command that changes files takes `--dry-run`. Nothing prompts.
+- `status --check` exits 1 when anything is out of sync, for CI. `status --check-commit` exits 1 only when a commit could leak or lose a file, which is what the hook uses.
+- A file over 50 MiB stops the run and names the file. Raise the limit with `--max-size` (in MiB). Git is a poor home for large binaries.
 - `encrypt --rekey` re-encrypts everything under the newest key, for after a key leak.
 
 ### Keys
@@ -27,6 +29,7 @@ scrambler status    # what is out of sync (--check exits 1 if anything is, --jso
 - Keys are post-quantum hybrid age keys, which is what age recommends today.
 - The private key is found through `--key-file`, then `SCRAMBLER_KEY_FILE`, then `SCRAMBLER_KEY` (the key text, handy in CI), then the default path above.
 - `encrypt` needs only the public key. `decrypt` and a first `status` on a fresh clone need the private key.
+- If the key file can be read by other users, the tool warns on stderr and carries on. Fix it with `chmod 600`.
 - This guards against a breach of the repository. It is not access control: anyone who had the key and a clone of the repo can still read what was in it then.
 
 ## Use as a Go library
@@ -35,7 +38,11 @@ scrambler status    # what is out of sync (--check exits 1 if anything is, --jso
 import "github.com/behaviorengineering/scrambler/pkg/scrambler"
 ```
 
-`Init`, `Encrypt`, `Decrypt`, `Sync` and `Status` take a context and a `Project`, and return a `Report`.
+`Init`, `Encrypt`, `Decrypt`, `Sync` and `Status` take a context and a `Project`, and return a `Report`. Each verb has its own options type. Every error is an `*scrambler.Error`; match its `Code` with `errors.As` (`CodeNotInitialised`, `CodeNoKey`, `CodeWrongKey`, `CodeUnsafeFile`, `CodeTooLarge`, `CodeInvalid`, `CodeFailed`).
+
+### The pre-commit hook
+
+`init` installs it where git will run it (it follows worktrees and `core.hooksPath`). It blocks a commit when plaintext from `pii/` is staged, when plaintext is not yet encrypted, or when a file is in conflict. Files that only arrived in a pull do not block, so a fresh clone can commit before it has decrypted anything.
 
 ## Develop
 

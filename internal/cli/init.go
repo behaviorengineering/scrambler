@@ -32,6 +32,7 @@ func newInitCmd(cfg Config) *cobra.Command {
 		}),
 	}
 
+	addProjectFlags(cmd, false, false)
 	cmd.Flags().StringVar(&opts.KeyName, "key-name", "", "name for the new key (default: the project folder's name)")
 	cmd.Flags().BoolVar(&opts.NoHook, "no-hook", false, "do not install the pre-commit hook")
 	cmd.Flags().BoolVar(&opts.DryRun, "dry-run", false, "report what would be created and write nothing")

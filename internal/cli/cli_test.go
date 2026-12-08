@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 const (
 	testVersion = "v0.0.0-test"
 	cmdVersion  = "version"
+	keyName     = "demo"
 )
 
 var errDiskFull = errors.New("disk full")
@@ -341,7 +343,7 @@ func TestKeyFromEnvironmentDecrypts(t *testing.T) {
 		t.Fatal("sync failed")
 	}
 
-	priv, err := os.ReadFile(filepath.Join(e.home, ".config", "scrambler", "keys", "demo.txt"))
+	priv, err := os.ReadFile(filepath.Join(e.home, ".config", "scrambler", "keys", keyName+".txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,5 +406,111 @@ func TestEncryptHasRekeyAndDecryptDoesNot(t *testing.T) {
 
 	if !strings.Contains(enc, "--rekey") || strings.Contains(dec, "--rekey") {
 		t.Errorf("--rekey belongs on encrypt only.\nencrypt:\n%s\ndecrypt:\n%s", enc, dec)
+	}
+}
+
+func TestCheckCommitIgnoresPulledFilesButBlocksLocalOnes(t *testing.T) {
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "a.md", "x")
+
+	if code, _, stderr := e.run(t, nil, "sync"); code != 0 {
+		t.Fatalf("sync exit %d: %s", code, stderr)
+	}
+
+	// A fresh clone: only the mirror and the config.
+	if err := os.RemoveAll(filepath.Join(e.root, "pii")); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, stdout, _ := e.run(t, nil, "status", "--check-commit"); code != 0 {
+		t.Errorf("--check-commit on pulled files: exit %d, out %q; want 0", code, stdout)
+	}
+
+	if code, _, _ := e.run(t, nil, "status", "--check"); code != exitFailure {
+		t.Errorf("--check on pulled files: exit %d; want 1, because CI wants a full match", code)
+	}
+
+	e.put(t, "mine.md", "new")
+
+	if code, stdout, _ := e.run(t, nil, "status", "--check-commit"); code != exitFailure || !strings.Contains(stdout, "mine.md") {
+		t.Errorf("--check-commit on a new local file: exit %d, out %q; want 1 naming it", code, stdout)
+	}
+}
+
+func TestDryRunSummaryShowsPlannedChanges(t *testing.T) {
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "a.md", "x")
+
+	_, stdout, _ := e.run(t, nil, "sync", "--dry-run")
+	if !strings.Contains(stdout, "Out of sync:  1") {
+		t.Errorf("dry run summary:\n%s\nwant Out of sync: 1", stdout)
+	}
+}
+
+func TestMaxSizeStopsAndCanBeRaised(t *testing.T) {
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "big.bin", strings.Repeat("x", 2*mebibyte))
+
+	code, _, stderr := e.run(t, nil, "sync", "--max-size", "1")
+	if code != exitFailure || !strings.Contains(stderr, "big.bin") || !strings.Contains(stderr, "--max-size") {
+		t.Fatalf("exit %d, err %q; want exit 1 naming the file and the flag", code, stderr)
+	}
+
+	if code, _, stderr := e.run(t, nil, "sync", "--max-size", "3"); code != 0 {
+		t.Errorf("sync with a raised limit: exit %d, err %q", code, stderr)
+	}
+
+	if code, _, _ := e.run(t, nil, "sync", "--max-size", "-1"); code != exitFailure {
+		t.Errorf("negative --max-size: exit %d, want 1", code)
+	}
+}
+
+func TestKeyWarningGoesToStderrOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("permission bits mean nothing on Windows")
+	}
+
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "a.md", "x")
+
+	if code, _, _ := e.run(t, nil, "sync"); code != 0 {
+		t.Fatal("sync failed")
+	}
+
+	if err := os.RemoveAll(filepath.Join(e.root, "pii")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(filepath.Join(e.home, ".config", "scrambler", "keys", keyName+".txt"), 0o644); err != nil { //nolint:gosec // the loose mode is the case under test.
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := e.run(t, nil, "decrypt")
+	if code != 0 || !strings.Contains(stderr, "warning") || strings.Contains(stdout, "warning") {
+		t.Errorf("exit %d, out %q, err %q; want the warning on stderr only", code, stdout, stderr)
+	}
+}
+
+func TestProjectFlagsAppearOnlyWhereTheyApply(t *testing.T) {
+	_, version, _ := run(t, "version", "--help")
+	_, status, _ := run(t, "status", "--help")
+	_, init, _ := run(t, "init", "--help")
+
+	if strings.Contains(version, "--root") {
+		t.Errorf("version lists --root:\n%s", version)
+	}
+
+	for _, f := range []string{"--root", "--key-file", "--max-size", "--check-commit"} {
+		if !strings.Contains(status, f) {
+			t.Errorf("status does not list %s:\n%s", f, status)
+		}
+	}
+
+	if !strings.Contains(init, "--root") || strings.Contains(init, "--key-file") {
+		t.Errorf("init flags are wrong:\n%s", init)
 	}
 }
