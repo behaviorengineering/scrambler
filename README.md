@@ -23,3 +23,7 @@ Every merge to `main` that changes the product cuts a patch tag (`vX.Y.Z`) and p
 - Cut a minor or major release by running the **Auto patch release** workflow by hand and choosing the bump.
 - Install a tagged build with `go install github.com/behaviorengineering/scrambler/cmd/scrambler@vX.Y.Z`, or download an archive and `checksums.txt` from the release page. `scrambler version` prints the tag either way.
 - Pin a consumer to a tag only after the release workflow has finished green.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
