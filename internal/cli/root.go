@@ -22,6 +22,12 @@ type Config struct {
 	Version string
 	Stdout  io.Writer
 	Stderr  io.Writer
+	// Getenv reads an environment variable. It may be nil, which reads nothing.
+	Getenv func(string) string
+	// Home is the user's home folder, where keys are stored by default.
+	Home string
+	// Cwd is the folder commands work in unless --root says otherwise.
+	Cwd string
 }
 
 // runError marks a failure inside a command, as opposed to a mistake in how the command was called.
@@ -90,7 +96,16 @@ func newRootCmd(cfg Config) *cobra.Command {
 	root.SetOut(cfg.Stdout)
 	root.SetErr(cfg.Stderr)
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.AddCommand(newVersionCmd(cfg.Version))
+	root.PersistentFlags().String("root", "", "project folder (default: the current folder)")
+	root.PersistentFlags().String("key-file", "", "private key file (default: see the key lookup order in the README)")
+	root.AddCommand(
+		newVersionCmd(cfg.Version),
+		newInitCmd(cfg),
+		newEncryptCmd(cfg),
+		newDecryptCmd(cfg),
+		newSyncCmd(cfg),
+		newStatusCmd(cfg),
+	)
 
 	return root
 }

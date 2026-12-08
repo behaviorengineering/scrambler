@@ -1,3 +1,15 @@
+---
+title: Key handling
+type: discuss
+milestone: We have the design the code needs
+status: closed
+claimed_by: maintainer
+blocked_by: []
+---
+
+## Question
+
+Where does the tool find the shared key, what does it do when the key is missing, and how is the key rotated?
 
 ## Answer
 

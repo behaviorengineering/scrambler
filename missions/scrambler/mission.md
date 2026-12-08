@@ -19,11 +19,11 @@
    - Command surface
    - Mirror rules
    - Key handling
-2. We have a working encrypt, decrypt and status flow (objective 1)
+2. We have a working encrypt, decrypt and status flow (objective 1), reached
    - Core library
    - Commands on the library
 3. We have the guard and a released version (objectives 1, 2)
-   - Pre-commit guard
+   - Pre-commit guard (done)
    - First release and a pinned consumer
 
 ## Unknowns

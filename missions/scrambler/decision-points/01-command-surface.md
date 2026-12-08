@@ -3,7 +3,7 @@ title: Command surface
 type: discuss
 milestone: We have the design the code needs
 status: closed
-claimed_by: hector
+claimed_by: maintainer
 blocked_by: []
 ---
 
@@ -27,7 +27,7 @@ The tool has these commands. Folder layout is the default `pii/` to `enc/`, with
 Rules for every command:
 
 - Every command that changes files takes `--dry-run`, which reports and writes nothing.
-- Every command that would prompt takes `--yes`, and without a terminal it exits non-zero naming that flag instead of waiting.
+- No command prompts, so there is no `--yes` flag (changed when the commands were built; see [Commands on the library](05-commands.md)).
 - Exit codes stay 0 success, 1 a command failed, 2 the command was called wrongly.
 
 Open points handed on:

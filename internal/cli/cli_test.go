@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,7 +12,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const testVersion = "v0.0.0-test"
+const (
+	testVersion = "v0.0.0-test"
+	cmdVersion  = "version"
+)
 
 var errDiskFull = errors.New("disk full")
 
@@ -71,7 +75,7 @@ func TestGuideDocPathsExist(t *testing.T) {
 }
 
 func TestVersion(t *testing.T) {
-	code, stdout, _ := run(t, "version")
+	code, stdout, _ := run(t, cmdVersion)
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
@@ -87,7 +91,7 @@ func TestHelpListsCommands(t *testing.T) {
 		t.Fatalf("exit code = %d, want 0", code)
 	}
 
-	if !strings.Contains(stdout, "version") {
+	if !strings.Contains(stdout, cmdVersion) {
 		t.Errorf("help does not list the version command:\n%s", stdout)
 	}
 }
@@ -154,5 +158,251 @@ func TestNilWritersFailClosed(t *testing.T) {
 		if code := Execute(cfg, []string{"version"}); code != exitFailure {
 			t.Errorf("%s: exit code = %d, want %d", name, code, exitFailure)
 		}
+	}
+}
+
+// project helpers for the command tests.
+
+type env struct {
+	home, root string
+}
+
+func newEnv(t *testing.T) env {
+	t.Helper()
+
+	return env{home: t.TempDir(), root: filepath.Join(t.TempDir(), "demo")}
+}
+
+func (e env) run(t *testing.T, extra map[string]string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+
+	var out, errOut bytes.Buffer
+
+	getenv := func(k string) string { return extra[k] }
+	code = Execute(Config{
+		Version: testVersion, Stdout: &out, Stderr: &errOut,
+		Getenv: getenv, Home: e.home, Cwd: e.root,
+	}, args)
+
+	return code, out.String(), errOut.String()
+}
+
+func (e env) put(t *testing.T, rel, body string) {
+	t.Helper()
+
+	p := filepath.Join(e.root, "pii", filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e env) initialised(t *testing.T) {
+	t.Helper()
+
+	if err := os.MkdirAll(e.root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, _, stderr := e.run(t, nil, "init", "--no-hook"); code != 0 {
+		t.Fatalf("init exit %d: %s", code, stderr)
+	}
+}
+
+func TestInitThenSyncThenStatusIsClean(t *testing.T) {
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "a.md", "secret")
+
+	code, stdout, stderr := e.run(t, nil, "status", "--check")
+	if code != exitFailure || !strings.Contains(stdout, "new here") {
+		t.Fatalf("status --check before sync: exit %d, out %q, err %q; want exit 1 naming the file", code, stdout, stderr)
+	}
+
+	if code, _, stderr := e.run(t, nil, "sync"); code != 0 {
+		t.Fatalf("sync exit %d: %s", code, stderr)
+	}
+
+	if code, stdout, _ := e.run(t, nil, "status", "--check"); code != 0 {
+		t.Errorf("status --check after sync: exit %d, out %q; want 0", code, stdout)
+	}
+}
+
+func TestStatusWithoutCheckExitsZero(t *testing.T) {
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "a.md", "x")
+
+	if code, stdout, _ := e.run(t, nil, "status"); code != 0 || !strings.Contains(stdout, "Out of sync:") {
+		t.Errorf("status: exit %d, out %q; want 0 with a summary", code, stdout)
+	}
+}
+
+func TestStatusJSON(t *testing.T) {
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "a.md", "x")
+
+	code, stdout, _ := e.run(t, nil, "status", "--json")
+
+	var got struct {
+		Entries   []struct{ Path, State string } `json:"entries"`
+		OutOfSync int                            `json:"out_of_sync"`
+	}
+
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil || code != 0 {
+		t.Fatalf("exit %d, parse error %v, out %q", code, err, stdout)
+	}
+
+	if got.OutOfSync != 1 || got.Entries[0].Path != "a.md" || got.Entries[0].State != "new-local" {
+		t.Errorf("json = %+v", got)
+	}
+}
+
+func TestDryRunWritesNothingAndSaysSo(t *testing.T) {
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "a.md", "x")
+
+	code, stdout, _ := e.run(t, nil, "sync", "--dry-run")
+	if code != 0 || !strings.Contains(stdout, "dry run") || !strings.Contains(stdout, "would act") {
+		t.Fatalf("exit %d, out %q", code, stdout)
+	}
+
+	if _, err := os.Stat(filepath.Join(e.root, "enc", "a.md.age")); !os.IsNotExist(err) {
+		t.Errorf("dry run wrote the mirror: %v", err)
+	}
+}
+
+func TestConflictExitsOneAndOtherFilesSync(t *testing.T) {
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "a.md", "v1")
+
+	if code, _, stderr := e.run(t, nil, "sync"); code != 0 {
+		t.Fatalf("sync exit %d: %s", code, stderr)
+	}
+
+	e.put(t, "a.md", "mine")
+	e.put(t, "other.md", "new")
+
+	if err := os.Remove(filepath.Join(e.root, "enc", "a.md.age")); err != nil {
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := e.run(t, nil, "sync")
+	if code != exitFailure || !strings.Contains(stdout, "conflict") || !strings.Contains(stderr, "--force") {
+		t.Fatalf("exit %d, out %q, err %q; want exit 1 naming the conflict and --force", code, stdout, stderr)
+	}
+
+	if _, err := os.Stat(filepath.Join(e.root, "enc", "other.md.age")); err != nil {
+		t.Errorf("the other file did not sync: %v", err)
+	}
+
+	if code, _, _ := e.run(t, nil, "encrypt", "--force"); code != 0 {
+		t.Errorf("encrypt --force exit %d, want 0", code)
+	}
+}
+
+func TestMissingKeyStopsDecryptWithTheLookupOrder(t *testing.T) {
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "a.md", "x")
+
+	if code, _, _ := e.run(t, nil, "sync"); code != 0 {
+		t.Fatal("sync failed")
+	}
+
+	if err := os.RemoveAll(filepath.Join(e.root, "pii")); err != nil {
+		t.Fatal(err)
+	}
+
+	e.home = t.TempDir()
+
+	code, stdout, stderr := e.run(t, nil, "decrypt")
+	if strings.Contains(stdout, "Files:") {
+		t.Errorf("a failed decrypt printed a summary:\n%s", stdout)
+	}
+
+	if code != exitFailure || !strings.Contains(stderr, "SCRAMBLER_KEY") || strings.Contains(stderr, "scrambler help") {
+		t.Errorf("exit %d, err %q; want exit 1 naming the lookup order and no help hint", code, stderr)
+	}
+}
+
+func TestKeyFromEnvironmentDecrypts(t *testing.T) {
+	e := newEnv(t)
+	e.initialised(t)
+	e.put(t, "a.md", "x")
+
+	if code, _, _ := e.run(t, nil, "sync"); code != 0 {
+		t.Fatal("sync failed")
+	}
+
+	priv, err := os.ReadFile(filepath.Join(e.home, ".config", "scrambler", "keys", "demo.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.RemoveAll(filepath.Join(e.root, "pii")); err != nil {
+		t.Fatal(err)
+	}
+
+	e.home = t.TempDir()
+
+	if code, _, stderr := e.run(t, map[string]string{"SCRAMBLER_KEY": string(priv)}, "decrypt"); code != 0 {
+		t.Fatalf("decrypt exit %d: %s", code, stderr)
+	}
+
+	if got, err := os.ReadFile(filepath.Join(e.root, "pii", "a.md")); err != nil || string(got) != "x" {
+		t.Errorf("decrypted = %q, %v", got, err)
+	}
+}
+
+func TestCommandsBeforeInitPointToInit(t *testing.T) {
+	e := newEnv(t)
+	if err := os.MkdirAll(e.root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	code, _, stderr := e.run(t, nil, "status")
+	if code != exitFailure || !strings.Contains(stderr, "scrambler init") {
+		t.Errorf("exit %d, err %q; want exit 1 pointing to init", code, stderr)
+	}
+}
+
+func TestInitDryRunAndNoOverwrite(t *testing.T) {
+	e := newEnv(t)
+	if err := os.MkdirAll(e.root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, stdout, _ := e.run(t, nil, "init", "--dry-run"); code != 0 || !strings.Contains(stdout, "nothing was written") {
+		t.Fatalf("init --dry-run: exit %d, out %q", code, stdout)
+	}
+
+	if _, err := os.Stat(filepath.Join(e.root, ".scrambler.json")); !os.IsNotExist(err) {
+		t.Errorf("dry run wrote the config: %v", err)
+	}
+}
+
+func TestHelpListsEveryCommand(t *testing.T) {
+	_, stdout, _ := run(t, "help")
+
+	for _, c := range []string{"init", "encrypt", "decrypt", "sync", "status", "version"} {
+		if !strings.Contains(stdout, c) {
+			t.Errorf("help does not list %q:\n%s", c, stdout)
+		}
+	}
+}
+
+func TestEncryptHasRekeyAndDecryptDoesNot(t *testing.T) {
+	_, enc, _ := run(t, "encrypt", "--help")
+	_, dec, _ := run(t, "decrypt", "--help")
+
+	if !strings.Contains(enc, "--rekey") || strings.Contains(dec, "--rekey") {
+		t.Errorf("--rekey belongs on encrypt only.\nencrypt:\n%s\ndecrypt:\n%s", enc, dec)
 	}
 }
