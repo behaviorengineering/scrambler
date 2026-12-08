@@ -16,6 +16,10 @@ A small Go command-line tool that keeps a project's sensitive files out of git a
 - `scrambler help` lists every command.
 - Exit codes: 0 success, 1 a command failed, 2 the command was called wrongly.
 
+## Releases
+
+A merge to `main` tags a patch release and GoReleaser publishes it. Commits that are only `docs:`, `chore:` or `ci:` get no tag. See the README for the full rules. Never force-push a tag.
+
 ## Layout
 
 | Path | What it holds |
@@ -24,4 +28,6 @@ A small Go command-line tool that keeps a project's sensitive files out of git a
 | `internal/cli/` | The Cobra command tree. |
 | `internal/buildinfo/` | The version variable that `task build` stamps. |
 | `pkg/scrambler/` | Planned, not written yet. The public API (encrypt, decrypt, status) goes here so other Go modules can import it. The implementation stays in `internal/`. |
+| `scripts/` | The release decision scripts that the auto patch workflow runs. Copied from the `octo-go:manage-go-releases` skill, so change them there first. |
+| `.goreleaser.yaml` | The release build: six platforms, checksums, grouped changelog. |
 | `missions/` | Planning records for this tool. None committed yet. |

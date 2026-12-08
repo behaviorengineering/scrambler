@@ -10,7 +10,7 @@ import (
 
 func main() {
 	os.Exit(cli.Execute(cli.Config{
-		Version: buildinfo.Version,
+		Version: buildinfo.Resolved(),
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
 	}, os.Args[1:]))
