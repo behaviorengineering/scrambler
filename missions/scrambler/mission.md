@@ -22,9 +22,9 @@
 2. We have a working encrypt, decrypt and status flow (objective 1), reached
    - Core library
    - Commands on the library
-3. We have the guard and a released version (objectives 1, 2)
+3. We have the guard and a released version (objectives 1, 2), reached
    - Pre-commit guard (done)
-   - First release and a pinned consumer
+   - First release and a pinned consumer (done)
 
 ## Unknowns
 

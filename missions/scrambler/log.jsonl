@@ -31,3 +31,6 @@
 {"id": 31, "at": "2026-12-08T17:47:22+1100", "session": 25, "kind": "decision.closed", "decision": "06-pre-commit-guard", "milestone": "We have the guard and a released version", "objective": 1, "note": "Pre-commit hook installed by init; blocks staged plaintext and an out-of-sync mirror"}
 {"id": 32, "at": "2026-12-08T17:47:22+1100", "session": 25, "kind": "milestone.reached", "milestone": "We have a working encrypt, decrypt and status flow", "objective": 1, "note": "Library and commands work end to end"}
 {"id": 33, "at": "2026-12-08T17:47:22+1100", "session": 25, "kind": "session.ended", "note": "Tool built; the release and a pinned consumer remain"}
+{"id": 34, "at": "2026-12-08T21:17:09+1100", "session": 26, "kind": "decision.closed", "decision": "07-first-release", "milestone": "We have the guard and a released version", "objective": 2, "note": "v0.1.0 released by a manual minor run; a consumer repo pinned to it"}
+{"id": 35, "at": "2026-12-08T21:17:09+1100", "session": 26, "kind": "milestone.reached", "milestone": "We have the guard and a released version", "objective": 2, "note": "Guard built and first minor release published"}
+{"id": 36, "at": "2026-12-08T21:17:09+1100", "session": 26, "kind": "session.ended", "note": "Release and pin done; mission closed"}
