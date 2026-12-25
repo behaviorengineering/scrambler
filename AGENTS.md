@@ -38,3 +38,11 @@ A merge to `main` tags a patch release and GoReleaser publishes it. Commits that
 | `scripts/` | The release decision scripts that the auto patch workflow runs. Copied from the `octo-go:manage-go-releases` skill, so change them there first. |
 | `.goreleaser.yaml` | The release build: six platforms, checksums, grouped changelog. |
 | `missions/` | Planning records for this tool: the mission, its decision points and its log. |
+
+## SonarCloud
+
+This repository is scanned by SonarCloud. The SonarCloud organization is `behaviorengineering`. The project key is `behaviorengineering_scrambler`.
+
+SonarCloud uses Autoscan (automatic analysis) on `main` and on pull requests. The quality gate requires new-code security rating A.
+
+This repository has no `providers/switchyard` submodule, so the Switchyard `sonar.exclusions` entry does not apply.
